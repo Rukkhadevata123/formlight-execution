@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Execution checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '11.0.x'
+      - name: Build and verify style
+        run: |
+          dotnet restore Formlight.Execution.slnx
+          dotnet build Formlight.Execution.slnx -c Release --no-restore --no-incremental -p:AnalysisModeStyle=Recommended -warnaserror
+          dotnet format style Formlight.Execution.slnx --no-restore --verify-no-changes --severity warn
+      - name: Exercise the public API without test access
+        run: dotnet run --project tests/Formlight.Execution.Consumer -c Release --no-build
+      - name: Analyze trimming and AOT compatibility of the library
+        run: dotnet build src/Formlight.Execution -c Release --artifacts-path artifacts/analysis -p:IsAotCompatible=true -warnaserror
+      - name: Check sessions, processes, ownership, patches and recovery
+        run: dotnet run --project tests/Formlight.Execution.Checks -c Release --no-build

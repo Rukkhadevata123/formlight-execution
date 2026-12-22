@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Formlight.Execution/Formlight.Execution.csproj" />
+    <Compile Include="../Fixtures/*.cs" Link="Fixtures/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Formlight.Execution/Formlight.Execution.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Formlight.Execution.Checks/Formlight.Execution.Checks.csproj" />
+    <Project Path="tests/Formlight.Execution.Consumer/Formlight.Execution.Consumer.csproj" />
+  </Folder>
+</Solution>
