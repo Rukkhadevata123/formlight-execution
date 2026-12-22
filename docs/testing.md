@@ -20,7 +20,7 @@ dotnet run --project tests/Formlight.Execution.Checks -c Release --no-build -- -
 | --- | --- |
 | [sessions](../tests/Formlight.Execution.Checks/SessionChecks.cs) | 调用者和对话归属、容量、空闲回收、关闭与重启 |
 | [execution](../tests/Formlight.Execution.Checks/ExecutionChecks.cs) | 同目录排队、跨目录并行、取消、分支变化、退出码、超时、管道和子进程 |
-| [workspace_patches](../tests/Formlight.Execution.Checks/WorkspacePatchChecks.cs) | 预演、授权、双 worktree、取消与安装、回滚冲突、停止时收尾 |
+| [workspace_patches](../tests/Formlight.Execution.Checks/WorkspacePatchChecks.cs) | 预演版本错用、差异外改动和移动目标被占时整批拒绝且无记录，另测授权、双 worktree、取消与安装、回滚冲突、停止时收尾 |
 | [ownership](../tests/Formlight.Execution.Checks/OwnershipChecks.cs) | 两个进程争用同一目录、只读接入、异常退出、离线恢复和重新取得写入权 |
 | [patch_faults](../tests/Formlight.Execution.Checks/PatchFaultChecks.cs) | 安装和最终记录替换前后注入故障，同时检查[恢复目录、链接和配额](../tests/Formlight.Execution.Checks/RecoveryStorageChecks.cs) |
 

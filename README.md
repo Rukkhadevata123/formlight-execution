@@ -14,7 +14,7 @@ dotnet build Formlight.Execution.slnx -c Release
 dotnet run --project tests/Formlight.Execution.Consumer -c Release --no-build
 ```
 
-[示例程序](tests/Formlight.Execution.Consumer/Program.cs)只访问公共 API。它在临时目录读取 `target.txt` 第二行，预演把 `base` 改成 `changed`，确认预演没有写盘，再提交并用 Bash 验证。最后它关闭会话、释放目录，在新的运行实例里找回同一笔修改。看到 `PASS public API` 即为通过。
+[示例程序](tests/Formlight.Execution.Consumer/Program.cs)只访问公共 API。它在临时目录读取 `target.txt` 第二行，预演把 `base` 改成 `changed`，确认预演没有写盘，再带上预演版本提交并用 Bash 验证。最后它关闭会话、释放目录，在新的运行实例里找回同一笔修改。看到 `PASS public API` 即为通过。
 
 ## 继续阅读
 

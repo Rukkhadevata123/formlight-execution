@@ -60,7 +60,9 @@ dotnet run --project Demo -- ./formlight-execution ./demo-history
 | --- | --- |
 | `ReadFile(path, startLine, endLine)` | 行号从 1 起，两端都包含。查看 `Value.File.Content` 和截断标记。路径相对工作区，读取有大小上限 |
 | `Bash(command, workdir, timeoutSeconds)` | 正常通过测试一般要求 `Outcome == Completed`、`Cleanup == Complete`、`Value.ExitCode == 0`。命令主动退出 7 也可能是 `Completed` |
-| `ApplyPatch(patch, dryRun: true)` | 预演返回差异，不生成提交记录。检查目标和完整差异后再决定是否写入 |
-| `ApplyPatch(patch, dryRun: false)` | 重新预检。核对 `Outcome`、`Patch.ChangeId`、`Patch.RecordVerified` 和清理状态，遇到异常先查记录与磁盘 |
+| `ApplyPatch(patch, dryRun: true)` | 预演返回差异和 `Value.Revision`，不生成提交记录。检查目标和完整差异后再决定是否写入 |
+| `ApplyPatch(patch, dryRun: false, expectedRevision: revision)` | 在同一会话内核对预演版本。提交后检查 `Outcome`、`Patch.ChangeId`、`Patch.RecordVerified` 和清理状态，遇到异常先查记录与磁盘 |
+
+如果写入取决于先前的审阅结果，宿主应保管原补丁和版本，缺少版本时停止提交。预演后即使只改了差异片段之外的一行，提交也可能返回 `Conflict`。重新读取文件并预演，确认新的差异再提交。省略 `expectedRevision` 会直接针对调用时的文件准备并执行补丁。
 
 可写示例的完整补丁、退出码断言和重启检查见 [Consumer](../tests/Formlight.Execution.Consumer/Program.cs)。需要保留日志、产物或恢复文件时，继续看[执行与恢复](architecture.md)。

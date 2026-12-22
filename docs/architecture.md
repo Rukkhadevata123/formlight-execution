@@ -28,7 +28,11 @@
 
 ## 从预演到恢复
 
-[PatchService](../src/Formlight.Execution/Patching/PatchService.cs) 先检查整批文件。预演结束会释放工作区，提交时重新准备。外部编辑可能使同一段补丁失效。实际写入前保存备份和清单，安装后校验磁盘与最终记录。`Committed` 是一次文件修改的状态，与 Git 提交无关。
+[PatchService](../src/Formlight.Execution/Patching/PatchService.cs) 先检查整批文件。预演返回差异和 [PatchPlan](../src/Formlight.Execution/Patching/PatchPlan.cs) 的版本标识，随后释放工作区锁。标识覆盖运行实例、会话、工作区身份与 Git 目标、操作路径、源文件身份、原始字节、Unix 权限和预期写入内容。只比较展示的差异会漏掉上下文之外的修改。
+
+带上 `expectedRevision` 提交时，执行库在同一把工作区锁内重新准备并核对整批计划。版本不符时返回 `Conflict`，不创建恢复记录。匹配后先保存备份和清单，再分阶段复核文件、安装变更并校验最终记录。外部编辑器不受这把锁控制，仍需避免并发写入。
+
+版本标识只用于比较计划。宿主自行决定是否要求人工确认、是否只允许使用一次。`Committed` 是一次文件修改的状态，与 Git 提交无关。
 
 若结果为 `PartialFailure`、`Uncertain`，或 `RecordVerified` 为假，保留原目录和恢复数据。按 `RunId`、`ChangeId` 核对实际文件、备份和清单。清单写入失败与文件安装失败可能分别发生，不能直接再执行一遍补丁。
 
