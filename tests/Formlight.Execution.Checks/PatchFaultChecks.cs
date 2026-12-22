@@ -53,11 +53,8 @@ internal static class PatchFaultChecks
 
         foreach (var fault in new[] { RecoveryManifestReplacementStage.BeforeTemporaryFile, RecoveryManifestReplacementStage.Replaced })
         {
-            var transitions = 0;
-            var failingStore = new RecoveryStore(id, configuration, null, replacementCheckpoint: (stage, _) =>
-            {
-                return stage == fault && ++transitions == 2 ? throw new IOException("Injected final manifest failure.") : Task.CompletedTask;
-            });
+            var failingStore = new RecoveryStore(id, configuration, replacementCheckpoint:
+                ManifestFault.OnFinalRecord(fault, "Injected final manifest failure."));
             try
             {
                 await new PatchService(workspace, failingStore, CancellationToken.None).ApplyAsync(Batch, false, token);
@@ -110,10 +107,9 @@ internal static class PatchFaultChecks
 
         foreach (var failFinalRecord in new[] { false, true })
         {
-            var replacements = 0;
-            var failingStore = new RecoveryStore(Guid.CreateVersion7(), config, null, (stage, _) =>
-                failFinalRecord && stage == RecoveryManifestReplacementStage.BeforeTemporaryFile && ++replacements == 2
-                    ? throw new IOException("Final restore record unavailable.") : Task.CompletedTask);
+            var failingStore = new RecoveryStore(Guid.CreateVersion7(), config, replacementCheckpoint: failFinalRecord
+                ? ManifestFault.OnFinalRecord(RecoveryManifestReplacementStage.BeforeTemporaryFile, "Final restore record unavailable.")
+                : null);
             var failingPatches = new PatchService(workspace, failingStore, CancellationToken.None, (stage, _) =>
                 !failFinalRecord && stage == PatchCommitStage.Installed ? throw new IOException("Interrupted undo.") : Task.CompletedTask);
             var session = new LocalRecoverySession(workspace, failingPatches, failingStore, CancellationToken.None);

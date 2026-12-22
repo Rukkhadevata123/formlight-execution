@@ -234,9 +234,16 @@ internal static class WorkspacePatchChecks
                 *** End Patch
                 """;
 
-            var transitions = 0;
+            var replacement = fault switch
+            {
+                Fault.BeforeReplacement => ManifestFault.OnFinalRecord(RecoveryManifestReplacementStage.BeforeTemporaryFile,
+                    "Final record interrupted."),
+                Fault.AfterReplacement => ManifestFault.OnFinalRecord(RecoveryManifestReplacementStage.Replaced,
+                    "Final record interrupted."),
+                _ => null
+            };
             await using var runtime = new ExecutionRuntime(catalog, BashExecutable.Find(null), 1,
-                TimeSpan.FromMinutes(1), InstallAsync, ReplaceAsync);
+                TimeSpan.FromMinutes(1), InstallAsync, replacement);
             var session = await runtime.OpenAsync(Plain, First, Owner, SessionAccess.Patch, token);
             (CallKey Key, CallOutcome Outcome)? observed = null;
             runtime.Completed += (key, status) =>
@@ -288,13 +295,6 @@ internal static class WorkspacePatchChecks
                     await File.WriteAllTextAsync(source, "external\n", token);
                     throw new IOException("Interrupted after another writer edited the first file.");
                 }
-            }
-
-            Task ReplaceAsync(RecoveryManifestReplacementStage stage, string _)
-            {
-                var inject = fault == Fault.BeforeReplacement && stage == RecoveryManifestReplacementStage.BeforeTemporaryFile
-                    || fault == Fault.AfterReplacement && stage == RecoveryManifestReplacementStage.Replaced;
-                return inject && ++transitions == 2 ? throw new IOException("Final record interrupted.") : Task.CompletedTask;
             }
         }
     }
