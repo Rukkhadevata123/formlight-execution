@@ -146,9 +146,18 @@ internal static class ExecutionChecks
         var nonzero = await session.Bash("printf out; printf err >&2; exit 7", token: token).Completion;
         Assert(nonzero is { Outcome: CallOutcome.Completed, Cleanup: ProcessCleanup.Complete }
             && nonzero.Value == new BashResult(7, "out", "err", false, false), "Exit 7 is a completed process.");
-        var large = await session.Bash("printf '%020000d' 0 >&2 & printf '%020000d' 0; wait", token: token).Completion;
+        var output = new System.Text.StringBuilder();
+        var error = new System.Text.StringBuilder();
+        var capture = new BashCapture((chunk, stderr) => (stderr ? error : output).Append(chunk));
+        var large = await session.Bash("printf '%020000d' 0 >&2 & printf '%020000d' 0; wait", token: token, capture: capture).Completion;
         var zeros = new string('0', 16000);
         Assert(large.Value == new BashResult(0, zeros, zeros, false, true), "Both output streams have separate limits.");
+        Assert(output.Length == 20000 && error.Length == 20000 && !capture.OutputIncomplete,
+            "A host can observe both streams beyond the result budget.");
+        var broken = new BashCapture((_, _) => throw new IOException(), "../outside", _ => throw new Exception());
+        var drained = await session.Bash("printf hello", token: token, capture: broken).Completion;
+        Assert(drained is { Cleanup: ProcessCleanup.Complete, Value.Stdout: "hello" } && broken.OutputIncomplete &&
+            !broken.ArtifactSaved, "An observer failure cannot break cleanup or a confirmed exit.");
         var timeout = await session.Bash("printf partial; sleep 60", timeoutSeconds: 2, token: token).Completion;
         Assert(timeout is { Outcome: CallOutcome.TimedOut, Cleanup: ProcessCleanup.Complete }
             && timeout.Value == new BashResult(null, "partial", "", true, false), "Timeout retains partial output.");

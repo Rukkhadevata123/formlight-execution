@@ -7,7 +7,8 @@ internal static class ProcessOutput
 {
     private const int OutputLimit = 16_000;
 
-    internal static async Task<(string Text, bool Truncated)> CaptureAsync(StreamReader reader, CancellationToken token)
+    internal static async Task<(string Text, bool Truncated)> CaptureAsync(StreamReader reader, CancellationToken token,
+        BashCapture? capture = null, bool standardError = false)
     {
         var text = new StringBuilder();
         var buffer = new char[4096];
@@ -15,6 +16,7 @@ internal static class ProcessOutput
         int count;
         while ((count = await reader.ReadAsync(buffer.AsMemory(), token)) != 0)
         {
+            capture?.Append(buffer.AsSpan(0, count), standardError);
             var keep = Math.Min(count, OutputLimit - text.Length);
             text.Append(buffer, 0, keep);
             truncated |= keep < count;

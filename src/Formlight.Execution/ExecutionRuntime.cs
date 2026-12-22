@@ -159,12 +159,12 @@ public sealed class ExecutionRuntime : IAsyncDisposable
 
         /// <summary>Queues a command. Its timeout starts after admission to the checkout.</summary>
         public ExecutionCall<BashResult> Bash(string command, string workdir = ".", int timeoutSeconds = 30,
-            CancellationToken token = default)
+            CancellationToken token = default, BashCapture? capture = null)
         {
             return _runtime.Start(Handle.Id, "bash", progress =>
                 _runtime._sessions.RunMutationAsync(Handle, _caller, SessionAccess.Bash, progress,
                     (workspace, execution, cancellation) => _runtime._services[workspace].Bash.RunAsync(command, workdir,
-                        timeoutSeconds, cancellation, execution), token));
+                        timeoutSeconds, cancellation, execution, capture), token));
         }
 
         /// <summary>Previews or applies a batch against the current files.</summary>

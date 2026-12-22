@@ -14,7 +14,7 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
     private static readonly UTF8Encoding Utf8 = new(false);
 
     internal async Task<BashResult> RunAsync(string command, string workdir, int timeoutSeconds,
-        CancellationToken cancellationToken, WorkspaceExecution? execution = null)
+        CancellationToken cancellationToken, WorkspaceExecution? execution = null, BashCapture? capture = null)
     {
         if (string.IsNullOrWhiteSpace(command) || command.Contains('\0') || Utf8.GetByteCount(command) > 65536)
             throw new WorkspaceException("command must contain 1..65536 UTF-8 bytes and no NUL characters.");
@@ -44,7 +44,9 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
             // On Linux setsid itself can launch successfully even if Bash has disappeared.
             if (execution is not null && !BashExecutable.CanExecute(bashPath))
                 throw new IOException("Bash is no longer executable.");
-            result = await ExecuteAsync(start, invocation with { Since = startedAt }, timeoutSeconds, call.Token, progress);
+            result = await ExecuteAsync(start, invocation with { Since = startedAt }, timeoutSeconds, call.Token, progress, capture);
+            if (result.ExitCode == 0)
+                capture?.Collect(workspace);
             return result;
         }
         catch (OperationCanceledException) when (call.IsCancellationRequested)
@@ -75,7 +77,7 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
     }
 
     private async Task<BashResult> ExecuteAsync(ProcessStartInfo start, BashInvocation invocation, int timeoutSeconds,
-        CancellationToken cancellationToken, CallProgress? progress)
+        CancellationToken cancellationToken, CallProgress? progress, BashCapture? capture)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -83,8 +85,8 @@ internal sealed class BashRunner(ProjectWorkspace workspace, string bashPath, Ba
         using var process = ProcessGroup.Start(start);
         progress?.Cleanup = ProcessCleanup.Unconfirmed;
         using var drain = new CancellationTokenSource();
-        var stdout = ProcessOutput.CaptureAsync(process.StandardOutput, drain.Token);
-        var stderr = ProcessOutput.CaptureAsync(process.StandardError, drain.Token);
+        var stdout = ProcessOutput.CaptureAsync(process.StandardOutput, drain.Token, capture, standardError: false);
+        var stderr = ProcessOutput.CaptureAsync(process.StandardError, drain.Token, capture, standardError: true);
         int? exitCode = null;
         try
         {
