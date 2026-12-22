@@ -167,13 +167,14 @@ public sealed class ExecutionRuntime : IAsyncDisposable
                         timeoutSeconds, cancellation, execution, capture), token));
         }
 
-        /// <summary>Previews or applies a batch against the current files.</summary>
-        public ExecutionCall<PatchApplyResult> ApplyPatch(string patch, bool dryRun, CancellationToken token = default)
+        /// <summary>Preview or apply a batch. Pass the preview revision to reject a changed plan before writing.</summary>
+        public ExecutionCall<PatchApplyResult> ApplyPatch(string patch, bool dryRun, CancellationToken token = default,
+            string? expectedRevision = null)
         {
             return _runtime.Start(Handle.Id, dryRun ? "apply_patch (dry run)" : "apply_patch", progress =>
                 _runtime._sessions.RunMutationAsync(Handle, _caller, SessionAccess.Patch, progress,
                     (workspace, execution, cancellation) => _runtime._services[workspace].Patches.ApplyAsync(patch,
-                        dryRun, cancellation, execution), token));
+                        dryRun, cancellation, execution, expectedRevision), token));
         }
 
         /// <summary>Closes only this session after draining its operations.</summary>

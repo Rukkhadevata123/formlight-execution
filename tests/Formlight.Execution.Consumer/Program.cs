@@ -33,13 +33,13 @@ try
 
         const string patch = "*** Begin Patch\n*** Update File: target.txt\n@@\n-base\n+changed\n*** End Patch";
         var preview = await session.ApplyPatch(patch, true, token).Completion;
-        if (preview.Value is not { DryRun: true, Commit: null } || Directory.Exists(history)
+        if (preview.Value is not { DryRun: true, Commit: null, Revision: not null } || Directory.Exists(history)
             || await File.ReadAllTextAsync(file, token) != "header\nbase\n")
         {
             throw new InvalidOperationException("Preview failed or wrote to disk.");
         }
 
-        var write = await session.ApplyPatch(patch, false, token).Completion;
+        var write = await session.ApplyPatch(patch, false, token, preview.Value.Revision).Completion;
         if (write is not { Outcome: CallOutcome.Completed, Patch.RecordVerified: true }
             || write.Value?.Diff != preview.Value.Diff || write.Patch.RunId != engine.RunId)
         {

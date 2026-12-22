@@ -24,4 +24,9 @@ public sealed record PatchFileDiff(PatchChange Summary, PatchStatistics Statisti
 public sealed record PatchCommitSummary(Guid RunId, Guid ChangeId, string State, bool CleanupIncomplete);
 /// <summary>Reviewed changes and an optional commit summary.</summary>
 public sealed record PatchApplyResult(bool DryRun, string Diff, ImmutableArray<PatchFileDiff> Changes,
-    PatchStatistics Statistics, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] PatchCommitSummary? Commit);
+    PatchStatistics Statistics, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] PatchCommitSummary? Commit)
+{
+    /// <summary>Precondition for applying this preview in the same live session.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Revision { get; init; }
+}

@@ -20,14 +20,30 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
     }
 
     internal async Task<PatchApplyResult> ApplyAsync(string patch, bool dryRun, CancellationToken token,
-        WorkspaceExecution? execution = null)
+        WorkspaceExecution? execution = null, string? expectedRevision = null)
     {
+        if (dryRun && expectedRevision is not null)
+            throw new WorkspaceException("A preview cannot also commit a reviewed revision.");
         using var call = CancellationTokenSource.CreateLinkedTokenSource(token, stopping);
         var progress = execution?.Progress;
         var target = execution?.Target ?? await workspace.CaptureRevisionAsync(call.Token);
         using var lease = await workspace.EnterMutationAsync(target, Writer, call.Token, progress);
         progress?.Phase = CallPhase.Running;
-        var plan = await PrepareAsync(patch, target, call.Token);
+        const string stale = "The patch or its target files changed. Read the files and preview again.";
+        PatchPlan plan;
+        try
+        {
+            plan = await PrepareAsync(patch, target, call.Token);
+        }
+        catch (WorkspaceException) when (expectedRevision is not null)
+        {
+            throw new WorkspaceConflictException(stale);
+        }
+        // Check the very plan that will be validated again during staging and installation.
+        // No recovery record or staged file exists at this point.
+        var revision = dryRun || expectedRevision is not null ? plan.Revision(progress) : null;
+        if (expectedRevision is not null && expectedRevision != revision)
+            throw new WorkspaceConflictException(stale);
         var preview = PatchDiffBuilder.Create(plan, call.Token);
         PatchCommitSummary? summary = null;
         if (!dryRun)
@@ -38,7 +54,8 @@ internal sealed partial class PatchService(ProjectWorkspace workspace, RecoveryS
             var manifest = committed.Record.Manifest;
             summary = new(manifest.RunId, manifest.ChangeId, manifest.State.ToString(), !committed.Outcome.Installation.CleanupErrors.IsEmpty);
         }
-        return new(dryRun, preview.Diff, preview.Files, preview.Statistics, summary);
+        return new(dryRun, preview.Diff, preview.Files, preview.Statistics, summary)
+        { Revision = dryRun ? revision : null };
     }
 
     private async Task<PatchPlan> PrepareAsync(string patch, WorkspaceRevision target, CancellationToken token)

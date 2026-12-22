@@ -25,6 +25,46 @@ internal static class WorkspacePatchChecks
         await CheckFaultsAsync(fresh, roots, token);
     }
 
+    private static async Task CheckPreviewRevisionAsync(string root, ExecutionSession writer, ExecutionSession other,
+        CancellationToken token)
+    {
+        const string patch = """
+            *** Begin Patch
+            *** Add File: new.txt
+            +never written
+            *** Update File: revision.txt
+            @@
+            -before
+            +after
+            *** Update File: moving.txt
+            *** Move to: moved.txt
+            *** End Patch
+            """;
+        var path = Path.Combine(root, "revision.txt");
+        var moving = Path.Combine(root, "moving.txt");
+        var moved = Path.Combine(root, "moved.txt");
+        var added = Path.Combine(root, "new.txt");
+        const string original = "before\n1\n2\n3\n4\n5\n6\n7\n8\n9\nold\n";
+        var changed = original.Replace("old", "new", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(path, original, token);
+        await File.WriteAllTextAsync(moving, "move", token);
+        var preview = (await writer.ApplyPatch(patch, true, token).Completion).Value!;
+        var revision = preview.Revision ?? throw new InvalidOperationException("Missing patch revision.");
+        Assert((await other.ApplyPatch(patch, false, token, revision).Completion).Outcome == CallOutcome.Conflict,
+            "Revision crossed session boundaries.");
+        Assert((await writer.ApplyPatch(patch.Replace("+after", "+different", StringComparison.Ordinal),
+            false, token, revision).Completion).Outcome == CallOutcome.Conflict, "Different patch reused a revision.");
+        await File.WriteAllTextAsync(path, changed, token);
+        var fresh = (await writer.ApplyPatch(patch, true, token).Completion).Value!;
+        Assert(preview.Diff == fresh.Diff && fresh.Revision != revision, "An edit outside display context must change the revision.");
+        Assert((await writer.ApplyPatch(patch, false, token, revision).Completion).Outcome == CallOutcome.Conflict &&
+            await File.ReadAllTextAsync(path, token) == changed && !File.Exists(added) && File.Exists(moving),
+            "A stale batch changed files.");
+        await File.WriteAllTextAsync(moved, "occupied", token);
+        Assert((await writer.ApplyPatch(patch, false, token, fresh.Revision).Completion).Outcome == CallOutcome.Conflict &&
+            !File.Exists(added) && await File.ReadAllTextAsync(moved, token) == "occupied", "Move destination was overwritten.");
+    }
+
     private static async Task<Guid> CheckWorktreesAsync(WorkspaceCatalog catalog, WorkspaceFixture roots, CancellationToken token)
     {
         await using var runtime = new ExecutionRuntime(catalog, BashExecutable.Find(null), 8, TimeSpan.FromMinutes(1));
@@ -35,6 +75,8 @@ internal static class WorkspacePatchChecks
         var b = await runtime.OpenAsync(Repo, Second, Other, SessionAccess.Bash | SessionAccess.Patch, token);
         var historyA = runtime.Recovery(Repo, First);
         var historyB = runtime.Recovery(Repo, Second);
+        await CheckPreviewRevisionAsync(roots.FirstRoot, writer, a, token);
+        Assert((await historyA.ListAsync(token)).IsEmpty, "A stale preview created a recovery record.");
         Assert((await reader.ApplyPatch(EditFirst, false, token).Completion).Outcome == CallOutcome.Rejected
             && (await bash.ApplyPatch(EditFirst, false, token).Completion).Outcome == CallOutcome.Rejected
             && (await writer.Bash("exit 0", token: token).Completion).Outcome == CallOutcome.Rejected
