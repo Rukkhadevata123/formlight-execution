@@ -80,7 +80,7 @@ if (result.Matches.FirstOrDefault() is { } first)
 | `ContextLines` | 命中行前后各保留 0 到 5 行。每个命中行返回一次。行号从 1 开始，`StartLine` 是片段起始行，`Line` 是命中行。片段长于 2,048 个字符时围绕首个命中位置裁剪并标记 `Clipped` |
 | `Limit` | 两种查询都能指定 1 到 200 项，文件默认 100，文本默认 50。路径与片段合计最多 16,000 个 UTF-16 代码单元 |
 
-空列表只说明已检查的候选中没有匹配。`Skipped` 统计不可读取、空文件、超出大小限制等跳过项，文本搜索还会跳过非 UTF-8 和含 NUL 的文件。`ScanLimited` 表示扫描达到上限，`Truncated` 表示匹配项因返回条数或总长度限制被省略。遇到限制时缩小目录或筛选文件名，见[扫描范围](architecture.md#工作区搜索)。
+空列表只说明已检查的候选中没有匹配。`FindFiles` 会列出空文件。`Skipped` 统计不可读取、超出大小限制等跳过项，`SearchText` 还会跳过空文件、非 UTF-8 和含 NUL 的文件。`ScanLimited` 表示扫描达到上限，`Truncated` 表示匹配项因返回条数或总长度限制被省略。遇到限制时缩小目录或筛选文件名，见[扫描范围](architecture.md#工作区搜索)。
 
 ## 给宿主接入写操作
 
@@ -100,6 +100,8 @@ if (result.Matches.FirstOrDefault() is { } first)
 | `Bash(command, workdir, timeoutSeconds)` | 正常通过测试一般要求 `Outcome == Completed`、`Cleanup == Complete`、`Value.ExitCode == 0`。命令主动退出 7 也可能是 `Completed` |
 | `ApplyPatch(patch, dryRun: true)` | 预演返回差异和 `Value.Revision`，不生成提交记录。检查目标和完整差异后再决定是否写入 |
 | `ApplyPatch(patch, dryRun: false, expectedRevision: revision)` | 在同一会话内核对预演版本。提交后检查 `Outcome`、`Patch.ChangeId`、`Patch.RecordVerified` 和清理状态，遇到异常先查记录与磁盘 |
+
+在当前会话首次读取技能前要先调用 `ListSkills()`。空目录也算一次有效的列举。已列过目录但名称不在索引中时，检查返回的名称和 `TooMany`，无需反复查询同一目录。
 
 如果写入取决于先前的审阅结果，宿主应保管原补丁和版本，缺少版本时停止提交。预演后即使只改了差异片段之外的一行，提交也可能返回 `Conflict`。重新读取文件并预演，确认新的差异再提交。省略 `expectedRevision` 会直接针对调用时的文件准备并执行补丁。
 

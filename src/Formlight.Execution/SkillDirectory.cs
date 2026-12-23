@@ -33,7 +33,8 @@ public sealed class SkillDirectory(string root, IReadOnlyList<string> protectedP
     /// <summary>Maximum UTF-8 size of each document, including any BOM.</summary>
     public const int MaxDocumentBytes = 64 * 1024;
     private readonly Lock _gate = new();
-    private Dictionary<string, Selection> _index = [];
+    // Null means no completed listing. An empty listing is still an authoritative index.
+    private Dictionary<string, Selection>? _index;
     private ProjectWorkspace? Workspace { get; init; }
 
     private sealed class Selection(string description)
@@ -62,16 +63,14 @@ public sealed class SkillDirectory(string root, IReadOnlyList<string> protectedP
     {
         token.ThrowIfCancellationRequested();
         lock (_gate)
-            _index = [];
+            _index = null;
         Workspace?.VerifyIdentity();
         ProjectWorkspace.RejectLinksInPath(root);
         var folders = Directory.Exists(root)
             ? new DirectoryInfo(root).EnumerateDirectories().Take(MaxSkills + 1).ToArray() : [];
-        if (folders.Length is 0 or > MaxSkills)
-        {
-            Workspace?.VerifyIdentity();
-            return new([], 0, folders.Length > MaxSkills);
-        }
+        var tooMany = folders.Length > MaxSkills;
+        if (tooMany)
+            folders = [];
 
         var skills = new List<SkillInfo>();
         foreach (var folder in folders.OrderBy(f => f.Name, StringComparer.Ordinal))
@@ -94,7 +93,7 @@ public sealed class SkillDirectory(string root, IReadOnlyList<string> protectedP
         token.ThrowIfCancellationRequested();
         lock (_gate)
             _index = skills.ToDictionary(skill => skill.Name, skill => new Selection(skill.Description), StringComparer.Ordinal);
-        return new([.. skills], folders.Length - skills.Count, false);
+        return new([.. skills], folders.Length - skills.Count, tooMany);
     }
 
     /// <inheritdoc/>
@@ -107,7 +106,9 @@ public sealed class SkillDirectory(string root, IReadOnlyList<string> protectedP
         Selection selected;
         lock (_gate)
         {
-            selected = _index.GetValueOrDefault(name) ?? throw new WorkspaceException("List skills before reading a skill by name.");
+            if (_index is null)
+                throw new WorkspaceException("List skills before reading a skill by name.");
+            selected = _index.GetValueOrDefault(name) ?? throw new WorkspaceException("The skill name is not in the current index.");
             if (file != MainFile && !selected.Opened)
                 throw new WorkspaceException("Read this skill's SKILL.md before accessing its documents.");
         }
@@ -122,7 +123,7 @@ public sealed class SkillDirectory(string root, IReadOnlyList<string> protectedP
             throw new WorkspaceConflictException("Skill metadata changed. Refresh the index.");
         lock (_gate)
         {
-            if (_index.GetValueOrDefault(name) != selected)
+            if (_index?.GetValueOrDefault(name) != selected)
                 throw new WorkspaceConflictException("The skill index was refreshed. Read the skill again.");
             selected.Opened = true;
         }

@@ -45,6 +45,11 @@ public sealed partial class ProjectWorkspace
         var truncated = false;
         foreach (var (path, stream, size) in scan.Files(query.Directory, query.Glob))
         {
+            if (size == 0)
+            {
+                scan.Skipped++;
+                continue;
+            }
             if (files-- == 0 || size > bytes)
             {
                 scan.Limited = true;
@@ -200,7 +205,7 @@ public sealed partial class ProjectWorkspace
                     }
                     using (stream)
                     {
-                        if (size is > 0 and <= MaxFileBytes)
+                        if (size <= MaxFileBytes)
                             yield return (path, stream, (int)size);
                         else
                             Skipped++;

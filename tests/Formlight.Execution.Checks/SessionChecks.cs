@@ -180,13 +180,16 @@ internal static class SessionChecks
         Assert((await session.FindFiles(new(), new CancellationToken(true)).Completion).Outcome == CallOutcome.Cancelled,
             "Cancelled discovery returns no page.");
         var dir = source.CreateSubdirectory("limits").FullName;
+        await File.WriteAllTextAsync(Path.Combine(dir, "empty.txt"), "", token);
+        Assert((await session.FindFiles(new("示例 src/limits"), token).Completion).Value
+            is { Paths: ["示例 src/limits/empty.txt"], Skipped: 0 }, "An empty placeholder is a discoverable file.");
         await File.WriteAllTextAsync(Path.Combine(dir, "secret.key"), "hidden", token);
         File.CreateHardLink(Path.Combine(dir, "alias.txt"), Path.Combine(dir, "secret.key"));
         await File.WriteAllBytesAsync(Path.Combine(dir, "invalid.txt"), [0xff, 0xff], token);
         await File.WriteAllTextAsync(Path.Combine(dir, "large.txt"), new string('x', ProjectWorkspace.MaxFileBytes + 1), token);
         Assert((await session.SearchText(new("hidden", "示例 src/limits"), token).Completion).Value
-            is { Matches: [], Skipped: 3, Truncated: false, ScanLimited: false },
-            "Hard links, invalid UTF-8 and large files are skipped without leaking content.");
+            is { Matches: [], Skipped: 4, Truncated: false, ScanLimited: false },
+            "Empty files, hard links, invalid UTF-8 and large files are skipped without leaking content.");
         var lines = string.Concat(Enumerable.Repeat(new string('x', 8000) + "🎁end\n", 10));
         await File.WriteAllTextAsync(Path.Combine(dir, "long.txt"), lines, token);
         var page = (await session.SearchText(new("🎁", Glob: "long.txt"), token).Completion).Value;
@@ -200,8 +203,13 @@ internal static class SessionChecks
         await using var runtime = new ExecutionRuntime(catalog, "", 2, TimeSpan.FromMinutes(1), readOnly: true);
         var session = await runtime.OpenAsync(Plain, First, Owner, SessionAccess.ReadOnly, token);
         var other = await runtime.OpenAsync(Plain, First, Owner, SessionAccess.ReadOnly, token);
+        var unlisted = await session.ReadSkill("build", token: token).Completion;
         Assert((await session.ListSkills(token).Completion).Value is { Skills: [], TooMany: false, Invalid: 0 },
             "No skill directory is an empty source.");
+        var absent = await session.ReadSkill("build", token: token).Completion;
+        Assert(unlisted is { Outcome: CallOutcome.Rejected, Error: not null } &&
+            absent is { Outcome: CallOutcome.Rejected, Error: not null, Value: null } && absent.Error != unlisted.Error,
+            "An empty index must distinguish an unknown name from a missing list request.");
         var source = Directory.CreateDirectory(Path.Combine(root, ".agents", "skills"));
         var build = source.CreateSubdirectory("build");
         var manifest = Path.Combine(build.FullName, "SKILL.md");
