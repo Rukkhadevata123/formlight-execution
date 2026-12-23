@@ -13,6 +13,7 @@ internal static class SessionChecks
         var (first, second, plain) = (roots.FirstRoot, roots.SecondRoot, roots.PlainRoot);
         await CheckCatalogAsync(fixture, roots.Settings, roots.Recovery, first, plain, token);
         await CheckReadsAsync(catalog, token);
+        await CheckSearchAsync(catalog, plain, token);
         await CheckProjectSkillsAsync(catalog, plain, token);
         await CheckLifetimeAsync(catalog, token);
         await CheckShutdownAsync(catalog, token);
@@ -116,6 +117,82 @@ internal static class SessionChecks
 
         await using var restarted = new WorkspaceSessions(catalog, 1, TimeSpan.FromMinutes(1));
         await RejectAsync(() => restarted.ReadFileAsync(shared, other, "README.md", 1, null, token));
+    }
+
+    private static async Task CheckSearchAsync(WorkspaceCatalog catalog, string root, CancellationToken token)
+    {
+        var source = Directory.CreateDirectory(Path.Combine(root, "示例 src"));
+        const string file = "示例 src/Test.cs";
+        const string nested = "示例 src/child/Case.cs";
+        source.CreateSubdirectory("child");
+        await File.WriteAllTextAsync(Path.Combine(root, file), "\uFEFFbefore\r\nHit.*\r\nafter\nHit2", token);
+        await File.WriteAllTextAsync(Path.Combine(root, nested), "hit3", token);
+        foreach (var path in new[] { "obj/out.cs", ".private/out.cs", "test.key", "local-mcp-token" })
+        {
+            var full = Path.Combine(source.FullName, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            await File.WriteAllTextAsync(full, "hit4", token);
+        }
+        if (OperatingSystem.IsLinux())
+        {
+            File.CreateSymbolicLink(Path.Combine(source.FullName, "link.cs"), Path.Combine(root, file));
+            Directory.CreateSymbolicLink(Path.Combine(source.FullName, "linked"), root);
+        }
+
+        await using var runtime = new ExecutionRuntime(catalog, "", 1, TimeSpan.FromMinutes(1), readOnly: true);
+        var session = await runtime.OpenAsync(Plain, First, Owner, SessionAccess.ReadOnly, token);
+        var files = session.FindFiles(new(source.Name, Glob: "**/*.CS"), token);
+        Assert((await files.Completion).Value is { Paths: [file, nested], Skipped: 0, ScanLimited: false, Truncated: false }
+            && runtime.InspectSessions().Single().LastCompleted is { Tool: "find_files" } call && call.Key == files.Key,
+            "Read-only discovery includes direct and nested files, reports workspace paths and uses one call.");
+        Assert((await session.FindFiles(new(source.Name, MaxDepth: 0, Limit: 1), token).Completion).Value
+            is { Paths: [file], Truncated: false }, "Depth zero has no children and an exact fit is complete.");
+        Assert((await session.FindFiles(new(Name: "CHILD/ca", Glob: "C?se.cs"), token).Completion).Value
+            is { Paths: [nested] }, "Filter names and glob before applying the result limit.");
+        Assert((await session.FindFiles(new(source.Name, Limit: 1), token).Completion).Value
+            is { Paths: [file], Truncated: true }, "An omitted candidate makes the page partial.");
+        var literal = await session.SearchText(new("Hit.*", ContextLines: 1), token).Completion;
+        Assert(literal.Value is { Matches: [var hit], Skipped: 0, ScanLimited: false, Truncated: false }
+            && hit == new TextMatch(file, 2, 1, "before\r\nHit.*\r\nafter"),
+            "Literal search returns a one-based range without a BOM and preserves CRLF.");
+        var pattern = new TextQuery(@"^hit\d$", Glob: "示例 src/**/*.cs", Regex: true);
+        Assert((await session.SearchText(pattern, token).Completion).Value is { Matches: [{ Path: nested, Line: 1 }] },
+            "Regex search defaults to matching case.");
+        Assert((await session.SearchText(pattern with { CaseSensitive = false, Limit = 1 }, token).Completion).Value
+            is { Matches: [{ Path: file, Line: 4, Content: "Hit2" }], Truncated: true },
+            "Case folding can produce additional matches.");
+
+        await CheckSearchLimitsAsync(session, source, token);
+        await session.CloseAsync();
+        Assert((await session.SearchText(pattern, token).Completion).Outcome == CallOutcome.Rejected,
+            "Search cannot reuse a closed session.");
+    }
+
+    private static async Task CheckSearchLimitsAsync(ExecutionRuntime.ExecutionSession session, DirectoryInfo source,
+        CancellationToken token)
+    {
+        foreach (var query in new[] { new TextQuery("hit", "../"), new("hit", "示例 src/obj"), new("[", Regex: true),
+            new("(?<=a)b", Regex: true), new("hit", ContextLines: 6), new("hit", Limit: 201) })
+        {
+            Assert((await session.SearchText(query, token).Completion) is { Outcome: CallOutcome.Rejected, Value: null },
+                "Invalid or unsupported queries are rejected before scanning.");
+        }
+        Assert((await session.FindFiles(new(), new CancellationToken(true)).Completion).Outcome == CallOutcome.Cancelled,
+            "Cancelled discovery returns no page.");
+        var dir = source.CreateSubdirectory("limits").FullName;
+        await File.WriteAllTextAsync(Path.Combine(dir, "secret.key"), "hidden", token);
+        File.CreateHardLink(Path.Combine(dir, "alias.txt"), Path.Combine(dir, "secret.key"));
+        await File.WriteAllBytesAsync(Path.Combine(dir, "invalid.txt"), [0xff, 0xff], token);
+        await File.WriteAllTextAsync(Path.Combine(dir, "large.txt"), new string('x', ProjectWorkspace.MaxFileBytes + 1), token);
+        Assert((await session.SearchText(new("hidden", "示例 src/limits"), token).Completion).Value
+            is { Matches: [], Skipped: 3, Truncated: false, ScanLimited: false },
+            "Hard links, invalid UTF-8 and large files are skipped without leaking content.");
+        var lines = string.Concat(Enumerable.Repeat(new string('x', 8000) + "🎁end\n", 10));
+        await File.WriteAllTextAsync(Path.Combine(dir, "long.txt"), lines, token);
+        var page = (await session.SearchText(new("🎁", Glob: "long.txt"), token).Completion).Value;
+        Assert(page is { Truncated: true, Matches.Length: 7 } && page.Matches.All(hit =>
+            hit.Clipped && hit.Content.Length <= 2048 && hit.Content.EndsWith("🎁end", StringComparison.Ordinal)),
+            "The text budget clips long lines around the hit before limiting the page.");
     }
 
     private static async Task CheckProjectSkillsAsync(WorkspaceCatalog catalog, string root, CancellationToken token)

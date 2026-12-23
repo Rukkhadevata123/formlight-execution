@@ -46,6 +46,42 @@ dotnet run --project Demo -- ./formlight-execution ./demo-history
 
 输出应为 `# Formlight Execution`。第一个参数是已有工作区，第二个参数是工作区外的恢复目录。示例沿用宿主的 Bash 查找方式，仅在申请命令权限后才可能执行命令。
 
+## 查找文件和搜索文本
+
+把上面 `try` 内的内容换成下面的代码，可以在当前工作区定位 `OpenAsync`，再按行读取命中处的原文。客户端实现 `@文件` 时，可用 `FindFiles` 提供候选，选中后用 `ReadFile` 预览，发送前重新核对工作区、路径和选区内容。
+
+```csharp
+var files = await session.FindFiles(new("src", Name: "runtime", Glob: "*.cs"), token).Completion;
+if (files.Value is { } candidates)
+    foreach (var path in candidates.Paths)
+        Console.WriteLine(path);
+
+var search = await session.SearchText(new("OpenAsync", "src", Glob: "**/*.cs", ContextLines: 1), token).Completion;
+if (search.Value is not { } result)
+    throw new InvalidOperationException(search.Error ?? search.Outcome.ToString());
+if (result.ScanLimited || result.Truncated || result.Skipped > 0)
+    Console.WriteLine("Partial search. Narrow the directory or glob.");
+foreach (var hit in result.Matches)
+    Console.WriteLine($"{hit.Path}:{hit.Line} (from {hit.StartLine})\n{hit.Content}");
+if (result.Matches.FirstOrDefault() is { } first)
+{
+    var line = await session.ReadFile(first.Path, first.Line, first.Line, token).Completion;
+    Console.Write(line.Value?.File.Content);
+}
+```
+
+[查询参数](../src/Formlight.Execution/WorkspaceSearch.cs)的 `Validate()` 只检查输入范围和路径语法。正则编译、目录检查与扫描在会话内执行。
+
+| 参数 | 行为 |
+| --- | --- |
+| `Directory`、`Glob` | 目录默认 `.`，使用工作区相对路径和 `/`。glob 不区分大小写，不含 `/` 时匹配各层文件名，含 `/` 时匹配相对所选目录的路径。`?` 匹配一个字符，`*` 匹配同一层的任意字符，`**/` 可跨零层或多层目录 |
+| `Name`、`MaxDepth` | 文件查找按工作区相对路径做子串匹配，忽略大小写。深度可省略，指定时取 0 到 64，0 只查当前目录 |
+| `Query`、`Regex`、`CaseSensitive` | 搜索单行文本，长度 1 到 512，默认区分大小写、按字面匹配。开启正则后使用 .NET 非回溯模式，单次匹配超时为 100 毫秒。反向引用和环视等不支持的模式会被拒绝 |
+| `ContextLines` | 命中行前后各保留 0 到 5 行。每个命中行返回一次。行号从 1 开始，`StartLine` 是片段起始行，`Line` 是命中行。片段长于 2,048 个字符时围绕首个命中位置裁剪并标记 `Clipped` |
+| `Limit` | 两种查询都能指定 1 到 200 项，文件默认 100，文本默认 50。路径与片段合计最多 16,000 个 UTF-16 代码单元 |
+
+空列表只说明已检查的候选中没有匹配。`Skipped` 统计不可读取、空文件、超出大小限制等跳过项，文本搜索还会跳过非 UTF-8 和含 NUL 的文件。`ScanLimited` 表示扫描达到上限，`Truncated` 表示匹配项因返回条数或总长度限制被省略。遇到限制时缩小目录或筛选文件名，见[扫描范围](architecture.md#工作区搜索)。
+
 ## 给宿主接入写操作
 
 1. 用 [WorkspaceCatalog](../src/Formlight.Execution/WorkspaceCatalog.cs) 登记项目 ID、工作区 ID 和绝对路径。把配置、密钥等宿主私有路径一并传给 `CreateAsync` 检查，避免放进工作区。`ListAsync` 返回本地路径，外部客户端通常只需要 ID、可用性和分支。

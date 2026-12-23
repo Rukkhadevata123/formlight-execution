@@ -157,6 +157,31 @@ public sealed class ExecutionRuntime : IAsyncDisposable
                 _runtime._sessions.ReadFileAsync(Handle, _caller, path, startLine, endLine, token, progress));
         }
 
+        /// <summary>Finds bounded file candidates in the current workspace without opening their contents.</summary>
+        public ExecutionCall<FileMatches> FindFiles(FileQuery query, CancellationToken token = default)
+        {
+            return Search("find_files", (workspace, cancellation) =>
+                Task.Run(() => workspace.FindFiles(query, cancellation), cancellation), token);
+        }
+
+        /// <summary>Searches bounded UTF-8 files in the current workspace.</summary>
+        public ExecutionCall<TextMatches> SearchText(TextQuery query, CancellationToken token = default)
+        {
+            return Search("search_text", (workspace, cancellation) =>
+                Task.Run(() => workspace.SearchTextAsync(query, cancellation), cancellation), token);
+        }
+
+        private ExecutionCall<T> Search<T>(string tool, Func<ProjectWorkspace, CancellationToken, Task<T>> search,
+            CancellationToken token)
+        {
+            return _runtime.Start(Handle.Id, tool, progress => _runtime._sessions.RunAsync(Handle, _caller,
+                (workspace, cancellation) =>
+                {
+                    progress.Phase = CallPhase.Running;
+                    return search(workspace, cancellation);
+                }, token, progress));
+        }
+
         /// <summary>Refreshes the project skill index for this session.</summary>
         public ExecutionCall<SkillIndex> ListSkills(CancellationToken token = default)
         {

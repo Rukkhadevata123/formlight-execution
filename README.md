@@ -1,6 +1,6 @@
 # Formlight Execution
 
-Formlight Execution 是一个 .NET 11 类库。宿主选定工作区并建立会话，随后可以读取文件与项目技能、运行 Bash、预演和提交补丁。库负责协调目录写入、清理进程和记录可恢复的修改。它可以独立使用，无需启动 HTTP 服务或配置模型。
+Formlight Execution 是一个 .NET 11 类库。宿主选定工作区并建立会话，随后可以[查找文件、搜索文本](docs/usage.md#查找文件和搜索文本)、读取源码与项目技能、运行 Bash、预演和提交补丁。库负责协调目录写入、清理进程和记录可恢复的修改。它可以独立使用，无需启动 HTTP 服务或配置模型。
 
 - [MiniMcp](https://github.com/Rukkhadevata123/formlight-minimcp) 把会话和操作提供给 MCP 客户端，在管理页展示调用和恢复记录。
 - [Formlight Agent](https://github.com/Rukkhadevata123/formlight-agent) 默认在进程内调用这个库，自己管理对话、模型请求和后台任务。

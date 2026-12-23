@@ -18,7 +18,7 @@ dotnet run --project tests/Formlight.Execution.Checks -c Release --no-build -- -
 
 | 组名 | 核对内容 |
 | --- | --- |
-| [sessions](../tests/Formlight.Execution.Checks/SessionChecks.cs) | 调用者和对话归属、容量、空闲回收、关闭与重启。项目技能检查覆盖目录与文档上限、会话独立性、说明变更、链接和越界拒绝 |
+| [sessions](../tests/Formlight.Execution.Checks/SessionChecks.cs) | 调用者和对话归属、容量、空闲回收、关闭与重启。只读搜索覆盖中文路径、深度、glob、正则、上下文、结果上限、硬链接、无效编码和取消。项目技能检查覆盖目录与文档上限、会话独立性、说明变更、链接和越界拒绝 |
 | [execution](../tests/Formlight.Execution.Checks/ExecutionChecks.cs) | 同目录排队、跨目录并行、取消、分支变化、退出码、超时、管道和子进程 |
 | [workspace_patches](../tests/Formlight.Execution.Checks/WorkspacePatchChecks.cs) | 预演版本错用、差异外改动和移动目标被占时整批拒绝且无记录，另测授权、双 worktree、取消与安装、回滚冲突、停止时收尾 |
 | [ownership](../tests/Formlight.Execution.Checks/OwnershipChecks.cs) | 两个进程争用同一目录、只读接入、异常退出、离线恢复和重新取得写入权 |
