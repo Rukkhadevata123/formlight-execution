@@ -13,6 +13,7 @@ internal static class SessionChecks
         var (first, second, plain) = (roots.FirstRoot, roots.SecondRoot, roots.PlainRoot);
         await CheckCatalogAsync(fixture, roots.Settings, roots.Recovery, first, plain, token);
         await CheckReadsAsync(catalog, token);
+        await CheckProjectSkillsAsync(catalog, plain, token);
         await CheckLifetimeAsync(catalog, token);
         await CheckShutdownAsync(catalog, token);
         await CheckRootReplacementAsync(catalog, plain, token);
@@ -115,6 +116,60 @@ internal static class SessionChecks
 
         await using var restarted = new WorkspaceSessions(catalog, 1, TimeSpan.FromMinutes(1));
         await RejectAsync(() => restarted.ReadFileAsync(shared, other, "README.md", 1, null, token));
+    }
+
+    private static async Task CheckProjectSkillsAsync(WorkspaceCatalog catalog, string root, CancellationToken token)
+    {
+        await using var runtime = new ExecutionRuntime(catalog, "", 2, TimeSpan.FromMinutes(1), readOnly: true);
+        var session = await runtime.OpenAsync(Plain, First, Owner, SessionAccess.ReadOnly, token);
+        var other = await runtime.OpenAsync(Plain, First, Owner, SessionAccess.ReadOnly, token);
+        Assert((await session.ListSkills(token).Completion).Value is { Skills: [], TooMany: false, Invalid: 0 },
+            "No skill directory is an empty source.");
+        var source = Directory.CreateDirectory(Path.Combine(root, ".agents", "skills"));
+        var build = source.CreateSubdirectory("build");
+        var manifest = Path.Combine(build.FullName, "SKILL.md");
+        const string body = "---\nname: build\ndescription: >-\n  build\n  tests\n---\n正文";
+        await File.WriteAllTextAsync(manifest, body, token);
+        await File.WriteAllTextAsync(Path.Combine(source.CreateSubdirectory("mismatch").FullName, "SKILL.md"), body, token);
+        var text = new string('a', SkillDirectory.MaxDocumentBytes);
+        await File.WriteAllTextAsync(Path.Combine(build.FullName, "guide.txt"), text, token);
+        Assert((await session.ReadFile(".agents/skills/build/SKILL.md", token: token).Completion).Outcome == CallOutcome.Rejected,
+            "Ordinary file access still excludes skill sources.");
+        Assert((await session.ListSkills(token).Completion).Value is { Invalid: 1, TooMany: false, Skills: [var info] }
+            && info == new SkillInfo("build", "build tests"), "Only valid matching headers are indexed.");
+        var main = await session.ReadSkill("build", token: token).Completion;
+        Assert(main.Value == new SkillFile("build", "build tests", "SKILL.md", body), "Read the selected skill.");
+        await other.ListSkills(token).Completion;
+        Assert((await other.ReadSkill("build", "guide.txt", token).Completion).Outcome == CallOutcome.Rejected,
+            "Another session cannot reuse the first session's opened skill.");
+        Assert((await session.ReadSkill("build", "guide.txt", token).Completion).Value?.Content == text,
+            "A complete 64 KiB document fits.");
+        await File.AppendAllTextAsync(Path.Combine(build.FullName, "guide.txt"), "x", token);
+        Assert((await session.ReadSkill("build", "guide.txt", token).Completion) is { Value: null, Outcome: CallOutcome.Failed },
+            "A larger document cannot be partially disclosed.");
+        File.CreateHardLink(Path.Combine(build.FullName, "outside.md"), Path.Combine(root, "README.md"));
+        var invalid = new List<string> { "../README.md", ".git/config.txt", "script.sh", "outside.md" };
+        if (OperatingSystem.IsLinux())
+        {
+            File.CreateSymbolicLink(Path.Combine(build.FullName, "linked.md"), Path.Combine(root, "README.md"));
+            invalid.Add("linked.md");
+        }
+        foreach (var file in invalid)
+        {
+            Assert((await session.ReadSkill("build", file, token).Completion).Value is null,
+                "Private, linked or non-document paths cannot return content.");
+        }
+        await File.WriteAllTextAsync(manifest, body.Replace("tests", "changed"), token);
+        Assert((await session.ReadSkill("build", token: token).Completion).Outcome == CallOutcome.Conflict,
+            "Changed metadata invalidates the original selection.");
+        for (var i = 2; i < SkillDirectory.MaxSkills; i++)
+            source.CreateSubdirectory($"other-{i}");
+        Assert((await session.ListSkills(token).Completion).Value is { Skills: [_], TooMany: false },
+            "The last directory slot is usable.");
+        source.CreateSubdirectory("overflow");
+        Assert((await session.ListSkills(token).Completion).Value is { Skills: [], TooMany: true }
+            && (await session.ReadSkill("build", token: token).Completion).Outcome == CallOutcome.Rejected,
+            "An overfull source clears previous selections instead of exposing a partial index.");
     }
 
     private static async Task CheckLifetimeAsync(WorkspaceCatalog catalog, CancellationToken token)

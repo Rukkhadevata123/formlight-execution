@@ -18,6 +18,12 @@
 - 取消单个调用用 `CancelAsync`。关闭会话会取消等待和运行中的操作，并等待已进入写入阶段的操作收尾。检查终态才能知道取消是否赶在写入前生效。
 - 宿主停止后，旧会话不能用于下一次运行。要接续工作，重新确认工作区并创建新会话。
 
+## 技能目录与资料
+
+工作会话的 `ListSkills` 和 `ReadSkill` 只访问根目录下的 `.agents/skills`。每个会话按需建立自己的[技能目录](../src/Formlight.Execution/SkillDirectory.cs)，先按名称排序读取各个 `SKILL.md` 前 4 KiB 内的头部。再次列目录会清除已读状态。成功读取某项正文后，才能继续读取该技能目录内的文本资料。单份文档最多 64 KiB，读取前后检查工作区与文件身份，拒绝链接和非普通文件。目录读取期间外部程序仍可能改动文件。
+
+直接在进程内接入时，宿主可用 `SkillDirectory.ForWorkspace` 固定工作区，用独立的 `SkillDirectory` 实例指定自己的全局目录，传入需排除的配置和凭据路径。两者共用 `ISkillDirectory`。全局与项目来源的优先级、模型可见的目录预算、内容脱敏和每轮清空由宿主决定。库只读文本，不执行技能中的命令。
+
 ## Bash 的输出和产物
 
 [BashRunner](../src/Formlight.Execution/Processes/BashRunner.cs) 为每条命令启动一次非交互 Bash。超时默认 30 秒，范围 1 到 600 秒，等待工作区的时间另计。进程退出和管道读完是两件事。[ProcessGroup](../src/Formlight.Execution/Processes/ProcessGroup.cs) 在 Windows 使用 Job Object，在 Linux 使用 `setsid` 管理进程组。

@@ -157,6 +157,22 @@ public sealed class ExecutionRuntime : IAsyncDisposable
                 _runtime._sessions.ReadFileAsync(Handle, _caller, path, startLine, endLine, token, progress));
         }
 
+        /// <summary>Refreshes the project skill index for this session.</summary>
+        public ExecutionCall<SkillIndex> ListSkills(CancellationToken token = default)
+        {
+            return _runtime.Start(Handle.Id, "list_skills", progress =>
+                _runtime._sessions.ReadSkillsAsync(Handle, _caller, progress,
+                    (skills, cancellation) => skills.ListAsync(cancellation), token));
+        }
+
+        /// <summary>Reads a listed skill or one of its text documents after opening SKILL.md.</summary>
+        public ExecutionCall<SkillFile> ReadSkill(string name, string file = "SKILL.md", CancellationToken token = default)
+        {
+            return _runtime.Start(Handle.Id, "read_skill", progress =>
+                _runtime._sessions.ReadSkillsAsync(Handle, _caller, progress,
+                    (skills, cancellation) => skills.ReadAsync(name, file, cancellation), token));
+        }
+
         /// <summary>Queues a command. Its timeout starts after admission to the checkout.</summary>
         public ExecutionCall<BashResult> Bash(string command, string workdir = ".", int timeoutSeconds = 30,
             CancellationToken token = default, BashCapture? capture = null)

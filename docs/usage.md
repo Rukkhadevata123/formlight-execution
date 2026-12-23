@@ -59,6 +59,8 @@ dotnet run --project Demo -- ./formlight-execution ./demo-history
 | 操作 | 检查项 |
 | --- | --- |
 | `ReadFile(path, startLine, endLine)` | 行号从 1 起，两端都包含。查看 `Value.File.Content` 和截断标记。路径相对工作区，读取有大小上限 |
+| `ListSkills()` | 刷新本会话的项目技能目录。`Value.Skills` 仅含名称和说明，`Invalid` 是跳过的无效项数。超过 128 个子目录时 `TooMany` 为真，结果为空 |
+| `ReadSkill(name, file)` | 先省略 `file` 读已列出的 `SKILL.md`，再用相对路径读该技能内的 `.md` 或 `.txt`。检查 `Value.Content`。技能说明变化时需重新列目录 |
 | `Bash(command, workdir, timeoutSeconds)` | 正常通过测试一般要求 `Outcome == Completed`、`Cleanup == Complete`、`Value.ExitCode == 0`。命令主动退出 7 也可能是 `Completed` |
 | `ApplyPatch(patch, dryRun: true)` | 预演返回差异和 `Value.Revision`，不生成提交记录。检查目标和完整差异后再决定是否写入 |
 | `ApplyPatch(patch, dryRun: false, expectedRevision: revision)` | 在同一会话内核对预演版本。提交后检查 `Outcome`、`Patch.ChangeId`、`Patch.RecordVerified` 和清理状态，遇到异常先查记录与磁盘 |

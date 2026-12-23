@@ -1,4 +1,7 @@
 The execution engine and its original checks were extracted from formlight-minimcp.
 https://github.com/Rukkhadevata123/formlight-minimcp/tree/a148065a39907264ab6ffe418378dc40c3ce1ed5
 
+Skill header parsing and bounded document reads were moved from Formlight Agent.
+https://github.com/Rukkhadevata123/formlight-agent/tree/4509ff46a0c4b3b273c3b3bced2b01f923f03a64/src/Formlight.Agent.Hosting
+
 Copyright (c) 2026 Rukkhadevata123. Distributed under the MIT License in LICENSE.

@@ -46,7 +46,7 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
         SessionGrant? grant = null)
     {
         caller.Validate();
-        _ = _catalog.Resolve(project, workspace);
+        var target = _catalog.Resolve(project, workspace);
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_stopped, this);
@@ -62,7 +62,7 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
 
             var handle = new SessionHandle(project, workspace, new SessionId(Guid.NewGuid()));
             var display = new SessionDisplay(new(project.Value, workspace.Value), ++_nextNumber);
-            _sessions.Add(handle.Id, new Session(handle, display, caller, grant, now));
+            _sessions.Add(handle.Id, new Session(handle, display, caller, grant, now, target));
             return (handle, display);
         }
     }
@@ -83,6 +83,16 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
     {
         return RunPinnedAsync(handle, caller, (_, cancellation) =>
             operation(_catalog.Resolve(handle.Project, handle.Workspace), cancellation), token, progress);
+    }
+
+    internal Task<T> ReadSkillsAsync<T>(SessionHandle handle, SessionCaller caller, CallProgress progress,
+        Func<SkillDirectory, CancellationToken, Task<T>> read, CancellationToken token)
+    {
+        return RunPinnedAsync(handle, caller, (entry, cancellation) =>
+        {
+            progress.Phase = CallPhase.Running;
+            return read(entry.Skills.Value, cancellation);
+        }, token, progress);
     }
 
     internal Task<T> RunMutationAsync<T>(SessionHandle handle, SessionCaller caller, SessionAccess required,
@@ -248,13 +258,15 @@ internal sealed class WorkspaceSessions : IAsyncDisposable
         return entry.Closing is null && entry.Active == 0 && _clock.GetElapsedTime(entry.IdleSince, now) >= _idleTimeout;
     }
 
-    private sealed class Session(SessionHandle handle, SessionDisplay display, SessionCaller caller, SessionGrant? grant, long now)
+    private sealed class Session(SessionHandle handle, SessionDisplay display, SessionCaller caller, SessionGrant? grant,
+        long now, ProjectWorkspace workspace)
     {
         internal SessionHandle Handle { get; } = handle;
         internal SessionDisplay Display { get; } = display;
         internal CallSnapshot? LastCompleted { get; set; }
         internal SessionCaller Caller { get; } = caller;
         internal SessionGrant? Grant { get; } = grant;
+        internal Lazy<SkillDirectory> Skills { get; } = new(() => SkillDirectory.ForWorkspace(workspace, []));
         internal long IdleSince { get; set; } = now;
         internal int Active { get; set; }
         internal CancellationTokenSource Stop { get; } = new();
