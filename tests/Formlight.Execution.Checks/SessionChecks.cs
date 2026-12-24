@@ -163,9 +163,68 @@ internal static class SessionChecks
             "Case folding can produce additional matches.");
 
         await CheckSearchLimitsAsync(session, source, token);
+        await CheckDirectoryListingAsync(session, root, token);
         await session.CloseAsync();
         Assert((await session.SearchText(pattern, token).Completion).Outcome == CallOutcome.Rejected,
             "Search cannot reuse a closed session.");
+        Assert((await session.ListDirectory(new(), token).Completion).Outcome == CallOutcome.Rejected,
+            "Directory listing cannot reuse a closed session.");
+    }
+
+    private static async Task CheckDirectoryListingAsync(ExecutionRuntime.ExecutionSession session, string root,
+        CancellationToken token)
+    {
+        var bench = Directory.CreateDirectory(Path.Combine(root, "dir-listing"));
+        for (var i = 0; i < 205; i++)
+            await File.WriteAllTextAsync(Path.Combine(bench.FullName, $"artifact-{i:D3}.txt"), "x\n", token);
+        var module = Directory.CreateDirectory(Path.Combine(bench.FullName, "src", "module"));
+        await File.WriteAllTextAsync(Path.Combine(module.FullName, "Entry.cs"), "class Entry {}\n", token);
+        Directory.CreateDirectory(Path.Combine(bench.FullName, "empty-dir"));
+        Directory.CreateDirectory(Path.Combine(bench.FullName, ".hidden"));
+        Directory.CreateDirectory(Path.Combine(bench.FullName, "bin"));
+        await File.WriteAllTextAsync(Path.Combine(bench.FullName, "secret.pem"), "key\n", token);
+        await File.WriteAllTextAsync(Path.Combine(bench.FullName, "oversized.txt"),
+            new string('x', ProjectWorkspace.MaxFileBytes + 1), token);
+        File.CreateHardLink(Path.Combine(bench.FullName, "hardlink.txt"), Path.Combine(bench.FullName, "secret.pem"));
+        if (OperatingSystem.IsLinux())
+            Directory.CreateSymbolicLink(Path.Combine(bench.FullName, "linked-src"), Path.Combine(bench.FullName, "src"));
+
+        var listing = (await session.ListDirectory(new("dir-listing"), token).Completion).Value;
+        Assert(listing is { Truncated: true, ScanLimited: false }
+            && listing.Directories.SequenceEqual(["dir-listing/empty-dir", "dir-listing/src"])
+            && listing.Files.Length == 198
+            && listing.Files[0] == "dir-listing/artifact-000.txt"
+            && !listing.Files.Any(f => f.EndsWith("secret.pem", StringComparison.Ordinal)
+                || f.EndsWith("hardlink.txt", StringComparison.Ordinal)
+                || f.EndsWith("oversized.txt", StringComparison.Ordinal)),
+            "Single-level listing must prioritize visible directories before files, truncate cleanly and exclude hidden/build/private entries.");
+
+        var src = (await session.ListDirectory(new("dir-listing/src"), token).Completion).Value;
+        Assert(src is { Directories: ["dir-listing/src/module"], Files: [], Truncated: false },
+            "Subdirectory listing returns only immediate child directories.");
+        var mod = (await session.ListDirectory(new("dir-listing/src/module"), token).Completion).Value;
+        Assert(mod is { Directories: [], Files: ["dir-listing/src/module/Entry.cs"], Truncated: false },
+            "Leaf directory listing returns direct files.");
+        var skippedDir = Directory.CreateDirectory(Path.Combine(bench.FullName, "skipped-check"));
+        await File.WriteAllTextAsync(Path.Combine(skippedDir.FullName, "ok.txt"), "ok\n", token);
+        await File.WriteAllTextAsync(Path.Combine(skippedDir.FullName, "big.txt"),
+            new string('x', ProjectWorkspace.MaxFileBytes + 1), token);
+        File.CreateHardLink(Path.Combine(skippedDir.FullName, "link.txt"), Path.Combine(bench.FullName, "secret.pem"));
+        var skipped = (await session.ListDirectory(new("dir-listing/skipped-check"), token).Completion).Value;
+        Assert(skipped is { Directories: [], Files: ["dir-listing/skipped-check/ok.txt"], Skipped: 2, Truncated: false },
+            "Oversized files and hard links are skipped cleanly without leaking.");
+        var empty = (await session.ListDirectory(new("dir-listing/empty-dir"), token).Completion).Value;
+        Assert(empty is { Directories: [], Files: [], Truncated: false },
+            "Empty non-excluded directory lists cleanly.");
+
+        foreach (var bad in new[] { new DirectoryQuery("../"), new("dir-listing/.hidden"), new("dir-listing/bin"),
+            new("dir-listing", Limit: 0), new("dir-listing", Limit: 201) })
+        {
+            Assert((await session.ListDirectory(bad, token).Completion) is { Outcome: CallOutcome.Rejected, Value: null },
+                $"Invalid directory query {bad} should be rejected.");
+        }
+        Assert((await session.ListDirectory(new("dir-listing"), new CancellationToken(true)).Completion).Outcome == CallOutcome.Cancelled,
+            "Cancelled directory listing returns no result.");
     }
 
     private static async Task CheckSearchLimitsAsync(ExecutionRuntime.ExecutionSession session, DirectoryInfo source,
@@ -344,6 +403,7 @@ internal static class SessionChecks
         Directory.CreateDirectory(plain);
         await File.WriteAllTextAsync(Path.Combine(plain, "README.md"), "replacement", token);
         await RejectAsync(() => sessions.ReadFileAsync(handle, Owner, "README.md", 1, null, token));
+        await RejectAsync(() => sessions.RunAsync(handle, Owner, (ws, ct) => Task.FromResult(ws.ListDirectory(new(), ct)), token));
         await sessions.CloseAsync(handle.Id, Owner);
         RejectOpen(sessions, Plain, First, Owner);
     }

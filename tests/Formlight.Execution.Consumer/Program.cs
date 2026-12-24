@@ -30,6 +30,9 @@ try
         var read = await session.ReadFile("target.txt", 2, 2, token).Completion;
         if (read.Value?.File.Content != "base\n")
             throw new InvalidOperationException("Unexpected line range.");
+        var listing = await session.ListDirectory(new(), token).Completion;
+        if (listing.Value is not { Directories: [], Files: ["target.txt"], Truncated: false })
+            throw new InvalidOperationException("Unexpected root directory listing.");
 
         const string patch = "*** Begin Patch\n*** Update File: target.txt\n@@\n-base\n+changed\n*** End Patch";
         var preview = await session.ApplyPatch(patch, true, token).Completion;

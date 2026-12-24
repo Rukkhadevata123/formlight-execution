@@ -33,6 +33,21 @@ public sealed record TextQuery(string Query, string Directory = ".", string? Glo
     }
 }
 
+/// <summary>List immediate non-excluded subdirectories and files under Directory.</summary>
+public sealed record DirectoryQuery(string Directory = ".", int Limit = 200)
+{
+    /// <summary>Checks query syntax and numeric bounds without accessing the workspace.</summary>
+    public void Validate()
+    {
+        SearchPattern.Validate(Directory, null, Limit);
+    }
+}
+
+/// <summary>Immediate workspace-relative directories and files. Directories are prioritized before files
+/// within the output budget. Skipped counts unavailable entries, ScanLimited reports an unfinished scan
+/// and Truncated indicates an output limit.</summary>
+public sealed record DirectoryListing(string[] Directories, string[] Files, int Skipped, bool ScanLimited, bool Truncated);
+
 /// <summary>Workspace-relative candidates. Skipped counts unavailable entries, ScanLimited reports an unfinished
 /// scan and Truncated indicates an output limit.</summary>
 public sealed record FileMatches(string[] Paths, int Skipped, bool ScanLimited, bool Truncated);

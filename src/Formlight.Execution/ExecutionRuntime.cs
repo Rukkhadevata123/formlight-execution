@@ -157,6 +157,13 @@ public sealed class ExecutionRuntime : IAsyncDisposable
                 _runtime._sessions.ReadFileAsync(Handle, _caller, path, startLine, endLine, token, progress));
         }
 
+        /// <summary>Lists immediate non-excluded subdirectories and files in a workspace directory.</summary>
+        public ExecutionCall<DirectoryListing> ListDirectory(DirectoryQuery query, CancellationToken token = default)
+        {
+            return Search("list_directory", (workspace, cancellation) =>
+                Task.Run(() => workspace.ListDirectory(query, cancellation), cancellation), token);
+        }
+
         /// <summary>Finds bounded file candidates in the current workspace without opening their contents.</summary>
         public ExecutionCall<FileMatches> FindFiles(FileQuery query, CancellationToken token = default)
         {

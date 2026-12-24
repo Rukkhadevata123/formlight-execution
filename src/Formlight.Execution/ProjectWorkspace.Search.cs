@@ -11,6 +11,16 @@ public sealed partial class ProjectWorkspace
         "bin", "obj", "node_modules", "build", "target", "out", "dist", "vendor", "third_party"
     ];
 
+    internal DirectoryListing ListDirectory(DirectoryQuery query, CancellationToken token)
+    {
+        query.Validate();
+        var scan = new CandidateScan(this, token);
+        var (directories, files, truncated) = scan.Immediate(query.Directory, query.Limit, MaxOutputCharacters);
+        token.ThrowIfCancellationRequested();
+        VerifyIdentity();
+        return new([.. directories], [.. files], scan.Skipped, scan.Limited, truncated);
+    }
+
     internal FileMatches FindFiles(FileQuery query, CancellationToken token)
     {
         query.Validate();
@@ -150,16 +160,105 @@ public sealed partial class ProjectWorkspace
         internal int Skipped { get; set; }
         internal bool Limited { get; set; }
 
+        internal (List<string> Directories, List<string> Files, bool Truncated) Immediate(string directory, int limit, int maxCharacters)
+        {
+            var root = Path.TrimEndingDirectorySeparator(workspace.ResolveDirectory(directory));
+            EnsureSearchableAncestors(root);
+
+            var entries = Entries(new(root));
+            var dirPaths = new List<string>();
+            var fileCandidates = new List<string>();
+            foreach (var item in entries)
+            {
+                token.ThrowIfCancellationRequested();
+                if (Excluded(item))
+                    continue;
+                var path = workspace.Relative(item.FullName);
+                if (path.Length > 1024)
+                {
+                    Skipped++;
+                    continue;
+                }
+                if (item is DirectoryInfo)
+                {
+                    try
+                    {
+                        RejectLinksInPath(item.FullName);
+                        dirPaths.Add(path);
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceException)
+                    {
+                        Skipped++;
+                    }
+                }
+                else
+                {
+                    fileCandidates.Add(path);
+                }
+            }
+
+            var directories = new List<string>();
+            var files = new List<string>();
+            var remaining = maxCharacters;
+            var count = 0;
+            var truncated = false;
+            foreach (var path in dirPaths)
+            {
+                if (count == limit || path.Length > remaining)
+                {
+                    truncated = true;
+                    break;
+                }
+                directories.Add(path);
+                count++;
+                remaining -= path.Length;
+            }
+
+            if (!truncated)
+            {
+                foreach (var path in fileCandidates)
+                {
+                    token.ThrowIfCancellationRequested();
+                    FileStream? stream = null;
+                    long size;
+                    try
+                    {
+                        stream = RecoveryFileSystem.OpenSharedRead(workspace.ResolveFile(path));
+                        size = stream.Length;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceException)
+                    {
+                        stream?.Dispose();
+                        Skipped++;
+                        continue;
+                    }
+                    using (stream)
+                    {
+                        if (size > MaxFileBytes)
+                        {
+                            Skipped++;
+                            continue;
+                        }
+                    }
+                    if (count == limit || path.Length > remaining)
+                    {
+                        truncated = true;
+                        break;
+                    }
+                    files.Add(path);
+                    count++;
+                    remaining -= path.Length;
+                }
+            }
+            return (directories, files, truncated);
+        }
+
         internal IEnumerable<(string Path, FileStream Stream, int Size)> Files(string directory, string? glob, string? name = null,
             int? maxDepth = null)
         {
             var pattern = SearchPattern.Glob(glob);
             var root = Path.TrimEndingDirectorySeparator(workspace.ResolveDirectory(directory));
-            for (var part = new DirectoryInfo(root); !SamePath(part.FullName, workspace.Root); part = part.Parent!)
-            {
-                if (Excluded(part))
-                    throw new WorkspaceException("This directory is excluded from workspace search.");
-            }
+            EnsureSearchableAncestors(root);
 
             var pending = new Queue<(DirectoryInfo Folder, int Depth)>();
             pending.Enqueue((new(root), 0));
@@ -213,6 +312,15 @@ public sealed partial class ProjectWorkspace
                 }
                 if (Limited)
                     yield break;
+            }
+        }
+
+        private void EnsureSearchableAncestors(string root)
+        {
+            for (var part = new DirectoryInfo(root); !SamePath(part.FullName, workspace.Root); part = part.Parent!)
+            {
+                if (Excluded(part))
+                    throw new WorkspaceException("This directory is excluded from workspace search.");
             }
         }
 

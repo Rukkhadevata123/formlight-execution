@@ -94,6 +94,7 @@ if (result.Matches.FirstOrDefault() is { } first)
 
 | 操作 | 检查项 |
 | --- | --- |
+| `ListDirectory(query)` | 仅列 `Directory`（默认 `.`）下的直接子目录与文件，`Limit` 1–200（默认 200），预算内优先返回子目录。遵守隐藏、保护、构建目录和链接过滤，扫描前后核对工作区身份 |
 | `ReadFile(path, startLine, endLine)` | 行号从 1 起，两端都包含。查看 `Value.File.Content` 和截断标记。路径相对工作区，读取有大小上限 |
 | `ListSkills()` | 刷新本会话的项目技能目录。`Value.Skills` 仅含名称和说明，`Invalid` 是跳过的无效项数。超过 128 个子目录时 `TooMany` 为真，结果为空 |
 | `ReadSkill(name, file)` | 先省略 `file` 读已列出的 `SKILL.md`，再用相对路径读该技能内的 `.md` 或 `.txt`。检查 `Value.Content`。技能说明变化时需重新列目录 |

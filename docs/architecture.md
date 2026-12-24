@@ -20,7 +20,7 @@
 
 ## 工作区搜索
 
-`FindFiles` 和 `SearchText` 使用[同一套遍历规则](../src/Formlight.Execution/ProjectWorkspace.Search.cs)。一次查询只占用一次只读会话调用，扫描前后核对工作区身份。查询按目录层次遍历，每层同一目录中的项按名称顺序处理。每次最多查看 25,000 个目录项。文本搜索额外限制为 4,096 个候选文件和 32 MiB 读取量。单个文件最多 256 KiB。无需安装外部搜索程序。
+`ListDirectory`、`FindFiles` 和 `SearchText` 使用[同一套遍历与排除规则](../src/Formlight.Execution/ProjectWorkspace.Search.cs)。一次查询只占用一次只读会话调用，扫描前后核对工作区身份。`ListDirectory` 仅列目标目录的直接子目录与文件，并在预算内优先返回子目录；`FindFiles` 和 `SearchText` 按目录层次递归遍历，每层同一目录中的项按名称顺序处理。每次最多查看 25,000 个目录项。文本搜索额外限制为 4,096 个候选文件和 32 MiB 读取量。单个文件最多 256 KiB。无需安装外部搜索程序。
 
 默认排除点开头的路径、隐藏项、符号链接、联接点、保密文件和常见的构建或依赖目录（`bin`、`obj`、`node_modules`、`build`、`target`、`out`、`dist`、`vendor`、`third_party`）。这些排除项不计入 `Skipped`。扫描还会核对文件句柄，跳过硬链接与特殊文件。文件查找只核对元数据，文本搜索才读取和解码正文。查询面向当前磁盘内容，外部修改可能使结果过期。需要历史版本时由宿主另行读取对应提交。
 
