@@ -32,7 +32,7 @@
 
 ## Bash 的输出和产物
 
-[BashRunner](../src/Formlight.Execution/Processes/BashRunner.cs) 为每条命令启动一次非交互 Bash。超时默认 30 秒，范围 1 到 600 秒，等待工作区的时间另计。进程退出和管道读完是两件事。[ProcessGroup](../src/Formlight.Execution/Processes/ProcessGroup.cs) 在 Windows 使用 Job Object，在 Linux 使用 `setsid` 管理进程组。
+[BashRunner](../src/Formlight.Execution/Processes/BashRunner.cs) 为每条命令启动一次非交互 Bash，并只透传受控环境白名单（常见路径、临时目录与代理变量；Windows 另保留 `SystemDrive`、`ProgramData` 与 `ALLUSERSPROFILE`，避免系统命令在工作区生成字面环境变量目录）。超时默认 30 秒，范围 1 到 600 秒，等待工作区的时间另计。进程退出和管道读完是两件事。[ProcessGroup](../src/Formlight.Execution/Processes/ProcessGroup.cs) 在 Windows 使用 Job Object，在 Linux 使用 `setsid` 管理进程组。
 
 `TimedOut` 可以带有部分输出。`Cleanup == Unconfirmed` 时，先检查残留进程和文件。宿主异常退出尤其要留意 Linux 下继承了目录句柄的子进程。脱离进程组的程序不受这套清理机制保证。
 
