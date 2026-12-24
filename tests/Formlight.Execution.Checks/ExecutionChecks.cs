@@ -29,6 +29,7 @@ internal static class ExecutionChecks
         await CheckCancellationAsync(runtime, roots.FirstRoot, a, shared, token);
         await CheckCloseAsync(runtime, roots.FirstRoot, shared, token);
         await CheckResultsAsync(plain, token);
+        await CheckEnvironmentAsync(plain, roots.PlainRoot, token);
         await CheckBranchAsync(runtime, roots, a, shared, token);
         await CheckReplacementAsync(roots, plain, token);
         await CheckShutdownAsync(runtime, roots.SecondRoot, b, token);
@@ -166,6 +167,64 @@ internal static class ExecutionChecks
         var cancelled = await session.Bash("pwd", token: new CancellationToken(true)).Completion;
         Assert(cancelled is { Outcome: CallOutcome.Cancelled, Cleanup: ProcessCleanup.NotStarted },
             "Caller cancellation prevents dispatch.");
+    }
+
+    private static async Task CheckEnvironmentAsync(ExecutionSession session, string root, CancellationToken token)
+    {
+        const string probe = "FORMLIGHT_ENV_FILTER_PROBE";
+        string[] windowsKeys = ["SystemDrive", "ProgramData", "ALLUSERSPROFILE"];
+        var saved = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            saved[probe] = Environment.GetEnvironmentVariable(probe);
+            Environment.SetEnvironmentVariable(probe, "should-not-leak");
+            foreach (var key in windowsKeys)
+            {
+                var current = Environment.GetEnvironmentVariable(key);
+                saved[key] = current;
+                if (string.IsNullOrEmpty(current))
+                {
+                    current = key == "SystemDrive" ? "C:" : @"C:\ProgramData";
+                    Environment.SetEnvironmentVariable(key, current);
+                }
+                expected[key] = current;
+            }
+
+            var reply = await session.Bash("env -0", token: token).Completion;
+            Assert(reply is { Outcome: CallOutcome.Completed, Cleanup: ProcessCleanup.Complete, Value.ExitCode: 0 },
+                $"Environment probe command failed: {reply}");
+            var observed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in reply.Value!.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var split = entry.IndexOf('=');
+                if (split > 0)
+                    observed[entry[..split]] = entry[(split + 1)..];
+            }
+
+            Assert(!observed.ContainsKey(probe), "Unlisted environment probe leaked into Bash.");
+            Assert(observed.ContainsKey("PATH"), "Existing allowlisted PATH variable was missing.");
+            Assert(!Directory.Exists(Path.Combine(root, "%SystemDrive%")), "Literal %SystemDrive% directory appeared in workspace.");
+
+            foreach (var key in windowsKeys)
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    Assert(observed.TryGetValue(key, out var value) &&
+                        string.Equals(value, expected[key], StringComparison.Ordinal),
+                        $"Windows Bash missed or altered {key}: expected '{expected[key]}', actual '{value ?? "<missing>"}'.");
+                }
+                else
+                {
+                    Assert(!observed.ContainsKey(key), $"Windows-only variable {key} leaked on non-Windows.");
+                }
+            }
+        }
+        finally
+        {
+            foreach (var (key, value) in saved)
+                Environment.SetEnvironmentVariable(key, value);
+        }
     }
 
     private static async Task CheckStartFailureAsync(WorkspaceCatalog catalog, WorkspaceFixture roots, CancellationToken token)

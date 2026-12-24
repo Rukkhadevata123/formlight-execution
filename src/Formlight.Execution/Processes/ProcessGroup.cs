@@ -81,6 +81,12 @@ public sealed partial class ProcessGroup : IDisposable
         "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"
     ];
 
+    private static readonly HashSet<string> WindowsShellEnvironment =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
+        "SystemDrive", "ProgramData", "ALLUSERSPROFILE"
+    ];
+
     /// <summary>Prepares a redirected Bash bootstrap with a restricted environment.</summary>
     public static ProcessStartInfo CreateShell(string bashPath, string directory, string bootstrap)
     {
@@ -109,7 +115,10 @@ public sealed partial class ProcessGroup : IDisposable
 
         foreach (var key in start.Environment.Keys.ToArray())
         {
-            if (!ShellEnvironment.Contains(key) && !key.StartsWith("LC_", StringComparison.OrdinalIgnoreCase))
+            var allowed = ShellEnvironment.Contains(key)
+                || key.StartsWith("LC_", StringComparison.OrdinalIgnoreCase)
+                || (OperatingSystem.IsWindows() && WindowsShellEnvironment.Contains(key));
+            if (!allowed)
                 start.Environment.Remove(key);
         }
         if (OperatingSystem.IsWindows())
